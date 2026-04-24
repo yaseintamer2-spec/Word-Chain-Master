@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Word Chain"
+version = "1.0.0"
+id = "artifacts/word-chain"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 23524
+
+[services.development]
+run = "pnpm --filter @workspace/word-chain run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/word-chain", "run", "build" ]
+publicDir = "artifacts/word-chain/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "23524"
+BASE_PATH = "/"
