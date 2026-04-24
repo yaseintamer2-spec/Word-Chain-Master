@@ -1,0 +1,108 @@
+PROMPT (REACT + HUGE DICTIONARY + SCALABLE ENGINE)
+
+Build a React word game MVP with a scalable dictionary system (Option 3 design).
+
+This is a real-time word chain game prototype (single-player for now, multiplayer later).
+
+🧠 CORE GAME RULES:
+Player has 10 seconds per turn (visible countdown timer)
+Player starts with 3 hearts
+If timeout → lose 1 heart
+If invalid word → lose 1 heart
+If word does not follow rule → lose 1 heart
+Game ends when hearts reach 0
+🔤 WORD VALIDATION SYSTEM (IMPORTANT):
+Use a LARGE external dictionary dataset (NOT hardcoded in component)
+Assume dictionary comes from:
+/src/data/words.json
+This file contains 10,000–50,000 English words
+Validate words by checking existence in this dataset
+⚡ PERFORMANCE REQUIREMENT (VERY IMPORTANT):
+Convert dictionary into a FAST lookup system
+On app load:
+build a Set for O(1) word validation
+optionally build a prefix map for future use
+
+Example:
+
+wordSet.has(word) → fast validation
+🔤 PREFIX SYSTEM (CORE FEATURE):
+
+After each word:
+
+Take last word
+Check last 1, 2, and 3 letters
+Determine which prefix has valid words in dictionary
+Choose LONGEST valid prefix (max 3 letters)
+Display it as required next starting pattern
+
+Example:
+banana →
+
+"a" ✔
+"na" ✔
+"ana" ✔ → choose "ana"
+
+Show this clearly in UI.
+
+💡 HINT SYSTEM:
+Add a hint button
+Hints should NOT reveal full words
+Instead progressively reveal letters from possible valid words
+Example:
+Required: "ANA"
+Hint progression:
+"A N A _ _ _"
+"A N A L _ _ _"
+Hints reduce possible word space, not solve instantly
+🎨 UI REQUIREMENTS:
+Mobile-first clean layout
+Show:
+10-second timer
+hearts (❤️❤️❤️)
+required prefix (last letter or 2–3 letters)
+last word played
+input box + submit button
+hint button
+Game over screen when hearts = 0
+⚙️ TECH REQUIREMENTS:
+React functional components
+useState + useEffect hooks
+NO backend yet
+NO Supabase yet
+NO ads yet
+🧠 ARCHITECTURE REQUIREMENTS:
+Separate dictionary logic from UI
+Use utility file for:
+word validation
+prefix calculation
+Keep code modular for future multiplayer upgrade
+🎯 FUTURE COMPATIBILITY (IMPORTANT):
+
+Design code so it can later support:
+
+1v1 multiplayer
+1v1v1 multiplayer
+Supabase realtime state sync
+points + wins system
+rewarded ads (hints + time boosts)
+🚀 GOAL:
+
+Create a FUN, FAST, ADDICTIVE word game MVP with:
+
+scalable dictionary system
+optimized lookup
+smart prefix engine
+hint system
+
+Keep code clean, modular, and production-ready for future scaling.
+
+🧠 WHAT THIS PROMPT GIVES YOU
+
+This builds:
+
+real 10k–50k word system
+fast validation (Set-based)
+prefix engine (your unique mechanic)
+hint system foundation
+multiplayer-ready architecture

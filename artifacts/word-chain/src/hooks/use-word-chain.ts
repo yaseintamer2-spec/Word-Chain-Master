@@ -1,13 +1,15 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { DICTIONARY_SET } from "../lib/dictionary";
+import {
+  WORD_SET,
+  pickNextPrefix,
+  pickRandomStartingPrefix,
+  pickHintWord,
+  renderHint,
+} from "../lib/engine";
 
 const TURN_TIME_MS = 10000;
-const AVOID_LETTERS = new Set(["q", "x", "z"]);
-
-function getRandomLetter() {
-  const letters = "abcdefghijklmnoprstuvwy";
-  return letters[Math.floor(Math.random() * letters.length)];
-}
+const HINT_INTERVAL_MS = 1500;
+const MAX_HINTS_PER_GAME = 3;
 
 export type GameMode = "solo" | "party";
 
@@ -16,25 +18,6 @@ export type PartyEntry = {
   name: string;
   hearts: number;
   alive: boolean;
-};
-
-export type GameSnapshot = {
-  mode: GameMode;
-  hearts: number;
-  score: number;
-  requiredLetter: string;
-  playedWords: string[];
-  timeLeft: number;
-  maxTime: number;
-  gameOver: boolean;
-  invalidFlash: boolean;
-  lastWord: string | null;
-  longestWord: string;
-  party: PartyEntry[];
-  currentPartyIndex: number;
-  winnerId: string | null;
-  soloThreshold: number;
-  soloWon: boolean;
 };
 
 type Options = {
@@ -58,7 +41,7 @@ export function useWordChain(options: Options) {
 
   const [hearts, setHearts] = useState(initialHearts);
   const [score, setScore] = useState(0);
-  const [requiredLetter, setRequiredLetter] = useState(getRandomLetter());
+  const [requiredPrefix, setRequiredPrefix] = useState(pickRandomStartingPrefix());
   const [playedWords, setPlayedWords] = useState<string[]>([]);
   const [timeLeft, setTimeLeft] = useState(TURN_TIME_MS);
   const [gameOver, setGameOver] = useState(false);
@@ -66,6 +49,11 @@ export function useWordChain(options: Options) {
   const [lastWord, setLastWord] = useState<string | null>(null);
   const [soloWon, setSoloWon] = useState(false);
   const [winnerId, setWinnerId] = useState<string | null>(null);
+
+  const [hintsRemaining, setHintsRemaining] = useState(MAX_HINTS_PER_GAME);
+  const [hintActive, setHintActive] = useState(false);
+  const [hintWord, setHintWord] = useState<string | null>(null);
+  const [hintStep, setHintStep] = useState(0);
 
   const [party, setParty] = useState<PartyEntry[]>(() =>
     partyPlayers.map((p) => ({
@@ -79,8 +67,9 @@ export function useWordChain(options: Options) {
 
   const timerRef = useRef<number | null>(null);
   const lastTickRef = useRef<number | null>(null);
-  const stateRef = useRef({ gameOver: false, mode });
-  stateRef.current = { gameOver, mode };
+  const hintIntervalRef = useRef<number | null>(null);
+  const stateRef = useRef({ gameOver: false });
+  stateRef.current = { gameOver };
 
   const longestWord = playedWords.reduce(
     (longest, current) => (current.length > longest.length ? current : longest),
@@ -93,6 +82,16 @@ export function useWordChain(options: Options) {
       timerRef.current = null;
     }
     lastTickRef.current = null;
+  }, []);
+
+  const stopHint = useCallback(() => {
+    if (hintIntervalRef.current !== null) {
+      window.clearInterval(hintIntervalRef.current);
+      hintIntervalRef.current = null;
+    }
+    setHintActive(false);
+    setHintWord(null);
+    setHintStep(0);
   }, []);
 
   const handleTimeUpRef = useRef<() => void>(() => {});
@@ -132,21 +131,14 @@ export function useWordChain(options: Options) {
     setTimeout(() => setInvalidFlash(false), 500);
   };
 
-  const pickNextLetter = (fromWord: string | null): string => {
-    if (fromWord) {
-      const last = fromWord[fromWord.length - 1];
-      if (!AVOID_LETTERS.has(last)) return last;
-    }
-    return getRandomLetter();
-  };
-
   const advanceSoloAfterMistake = (newHearts: number, currentLast: string | null) => {
     if (newHearts <= 0) {
       setGameOver(true);
       stopTimer();
+      stopHint();
       return;
     }
-    setRequiredLetter(pickNextLetter(currentLast));
+    setRequiredPrefix(currentLast ? pickNextPrefix(currentLast) : pickRandomStartingPrefix());
     setTimeLeft(TURN_TIME_MS);
     startTimer();
   };
@@ -162,6 +154,7 @@ export function useWordChain(options: Options) {
       setWinnerId(winner ? winner.id : null);
       setGameOver(true);
       stopTimer();
+      stopHint();
       if (winner && onPartyWin) onPartyWin(winner.id);
       return;
     }
@@ -170,15 +163,15 @@ export function useWordChain(options: Options) {
       nextIdx = (nextIdx + 1) % updatedParty.length;
     }
     setCurrentPartyIndex(nextIdx);
-    setRequiredLetter(pickNextLetter(currentLast));
+    setRequiredPrefix(currentLast ? pickNextPrefix(currentLast) : pickRandomStartingPrefix());
     setTimeLeft(TURN_TIME_MS);
     startTimer();
   };
 
-  // Re-bind handleTimeUp every render so it sees latest state
   handleTimeUpRef.current = () => {
     if (stateRef.current.gameOver) return;
     triggerInvalidFlash();
+    stopHint();
 
     if (mode === "solo") {
       setHearts((prev) => {
@@ -191,11 +184,7 @@ export function useWordChain(options: Options) {
         const updated = prev.map((p, i) => {
           if (i !== currentPartyIndex) return p;
           const newHearts = p.hearts - 1;
-          return {
-            ...p,
-            hearts: newHearts,
-            alive: newHearts > 0,
-          };
+          return { ...p, hearts: newHearts, alive: newHearts > 0 };
         });
         advancePartyAfterMistake(updated, currentPartyIndex, lastWord);
         return updated;
@@ -203,31 +192,32 @@ export function useWordChain(options: Options) {
     }
   };
 
-  // Start the timer once on mount
   useEffect(() => {
     startTimer();
-    return () => stopTimer();
+    return () => {
+      stopTimer();
+      stopHint();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const submitWord = (word: string): boolean => {
+  const submitWord = (raw: string): boolean => {
     if (gameOver) return false;
+    const word = raw.trim().toLowerCase().replace(/[^a-z]/g, "");
+    if (!word) return false;
 
-    const normalizedWord = word.trim().toLowerCase().replace(/[^a-z]/g, "");
-    if (!normalizedWord) return false;
+    const startsCorrectly = word.startsWith(requiredPrefix);
+    const inDict = WORD_SET.has(word);
+    const alreadyPlayed = playedWords.includes(word);
 
-    const startsCorrectly = normalizedWord.startsWith(requiredLetter);
-    const isInDictionary = DICTIONARY_SET.has(normalizedWord);
-    const isAlreadyPlayed = playedWords.includes(normalizedWord);
-
-    if (startsCorrectly && isInDictionary && !isAlreadyPlayed) {
+    if (startsCorrectly && inDict && !alreadyPlayed) {
       const nextScore = score + 1;
       setScore(nextScore);
-      setPlayedWords((prev) => [normalizedWord, ...prev]);
-      setLastWord(normalizedWord);
-      const nextLetter = pickNextLetter(normalizedWord);
-      setRequiredLetter(nextLetter);
+      setPlayedWords((prev) => [word, ...prev]);
+      setLastWord(word);
+      setRequiredPrefix(pickNextPrefix(word));
       setTimeLeft(TURN_TIME_MS);
+      stopHint();
 
       if (mode === "solo") {
         if (!soloWon && nextScore >= soloThreshold) {
@@ -236,12 +226,9 @@ export function useWordChain(options: Options) {
         }
         startTimer();
       } else {
-        // advance to next alive player
         const total = party.length;
         let nextIdx = (currentPartyIndex + 1) % total;
-        while (!party[nextIdx].alive) {
-          nextIdx = (nextIdx + 1) % total;
-        }
+        while (!party[nextIdx].alive) nextIdx = (nextIdx + 1) % total;
         setCurrentPartyIndex(nextIdx);
         startTimer();
       }
@@ -249,6 +236,7 @@ export function useWordChain(options: Options) {
     }
 
     triggerInvalidFlash();
+    stopHint();
 
     if (mode === "solo") {
       setHearts((prev) => {
@@ -270,11 +258,42 @@ export function useWordChain(options: Options) {
     return false;
   };
 
+  const requestHint = () => {
+    if (gameOver || hintsRemaining <= 0 || hintActive) return;
+    const excluded = new Set(playedWords);
+    const word = pickHintWord(requiredPrefix, excluded);
+    if (!word) return;
+    setHintsRemaining((n) => n - 1);
+    setHintActive(true);
+    setHintWord(word);
+    setHintStep(0);
+
+    if (hintIntervalRef.current !== null) {
+      window.clearInterval(hintIntervalRef.current);
+    }
+    hintIntervalRef.current = window.setInterval(() => {
+      setHintStep((step) => {
+        const maxStep = Math.max(0, word.length - requiredPrefix.length - 1);
+        if (step >= maxStep) {
+          if (hintIntervalRef.current !== null) {
+            window.clearInterval(hintIntervalRef.current);
+            hintIntervalRef.current = null;
+          }
+          return step;
+        }
+        return step + 1;
+      });
+    }, HINT_INTERVAL_MS);
+  };
+
+  const hintDisplay =
+    hintActive && hintWord ? renderHint(hintWord, requiredPrefix, hintStep) : null;
+
   return {
     mode,
     hearts,
     score,
-    requiredLetter,
+    requiredPrefix,
     playedWords,
     timeLeft,
     maxTime: TURN_TIME_MS,
@@ -285,8 +304,10 @@ export function useWordChain(options: Options) {
     party,
     currentPartyIndex,
     winnerId,
-    soloThreshold,
     soloWon,
     submitWord,
+    hintsRemaining,
+    hintDisplay,
+    requestHint,
   };
 }
