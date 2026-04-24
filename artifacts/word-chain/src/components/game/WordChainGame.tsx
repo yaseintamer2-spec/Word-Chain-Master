@@ -21,6 +21,7 @@ type Props = {
   onPartyWin?: (winnerId: string) => void;
   onSoloWin?: () => void;
   meName: string;
+  userId?: string;
 };
 
 export function WordChainGame({
@@ -30,6 +31,7 @@ export function WordChainGame({
   onPartyWin,
   onSoloWin,
   meName,
+  userId,
 }: Props) {
   const game = useWordChain({
     mode,

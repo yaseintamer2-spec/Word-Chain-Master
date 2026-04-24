@@ -45,3 +45,11 @@ export function saveMeId(id: string | null) {
 export function makePlayer(name: string): Player {
   return { id: uid(), name: name.trim(), wins: 0 };
 }
+
+/**
+ * Generate a temporary guest name
+ */
+export function generateGuestName(): string {
+  const guestId = Math.random().toString(36).slice(2, 8).toUpperCase();
+  return `Guest${guestId}`;
+}
