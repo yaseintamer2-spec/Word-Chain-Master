@@ -5,13 +5,22 @@ import { createClient } from "@supabase/supabase-js";
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "";
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+// Use a dummy config if env vars are not set (will work in guest mode)
+const isConfigured = !!SUPABASE_URL && !!SUPABASE_ANON_KEY;
+const url = isConfigured ? SUPABASE_URL : "https://placeholder.supabase.co";
+const key = isConfigured ? SUPABASE_ANON_KEY : "placeholder-key";
+
+export const supabase = createClient(url, key);
+export const isSupabaseConfigured = isConfigured;
 
 /**
  * Check if a username is already taken
  */
 export async function checkUsernameAvailability(username: string): Promise<boolean> {
   if (!username || username.length < 2) return false;
+  
+  // If Supabase is not configured, assume username is available
+  if (!isSupabaseConfigured) return true;
   
   try {
     const { data, error } = await supabase

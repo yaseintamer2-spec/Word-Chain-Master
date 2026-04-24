@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { Session, AuthError } from "@supabase/supabase-js";
-import { supabase, getOrCreateUserProfile, getCurrentUserProfile } from "@/lib/supabase";
+import { supabase, getOrCreateUserProfile, getCurrentUserProfile, isSupabaseConfigured } from "@/lib/supabase";
 
 export type User = {
   id: string;
@@ -43,6 +43,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const initializeAuth = async () => {
       try {
+        // If Supabase is not configured, skip initialization and go straight to guest mode
+        if (!isSupabaseConfigured) {
+          setLoading(false);
+          setIsGuest(true);
+          return;
+        }
+
         const { data: { session }, error } = await supabase.auth.getSession();
         
         if (error) throw error;
@@ -63,7 +70,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     initializeAuth();
 
-    // Subscribe to auth state changes
+    // Subscribe to auth state changes only if Supabase is configured
+    if (!isSupabaseConfigured) return;
+
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, session) => {
         setSession(session);
